@@ -1,28 +1,36 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../widgets/pagina.dart';
-import '../data/alumnos.dart';
+import '../models/aula.dart';
 import '../models/perfil_ugel.dart';
 import '../widgets/resumen_perfil.dart';
 
 const modulos = [
   ('Exámenes', 'Preguntas y claves de respuesta', Icons.fact_check_rounded),
   (
-    'Temarios y sílabos',
-    'Planificación por unidades y semanas',
+    'Asesoría de temario',
+    'Sugerencias para tu aula y tu comunidad',
     Icons.menu_book_rounded,
   ),
-  ('Seguimiento de alumnos', 'Avances por curso', Icons.insights_rounded),
+  (
+    'Seguimiento de alumnos',
+    'Notas, alertas y familias',
+    Icons.insights_rounded,
+  ),
 ];
 
 class Inicio extends StatefulWidget {
   const Inicio({
     super.key,
     required this.ugel,
+    required this.aula,
+    required this.nuevoExamen,
     required this.perfil,
     required this.abrirModulo,
     required this.abrirEspacio,
   });
+  final Aula aula;
+  final VoidCallback nuevoExamen;
   final String ugel;
   final PerfilUgel perfil;
   final ValueChanged<int> abrirModulo;
@@ -76,7 +84,7 @@ class _InicioState extends State<Inicio> with SingleTickerProviderStateMixin {
               SizedBox(
                 width: ancho,
                 child: FilledButton.icon(
-                  onPressed: () => widget.abrirModulo(1),
+                  onPressed: widget.nuevoExamen,
                   icon: const Icon(Icons.add_rounded, size: 18),
                   label: const Text('Nuevo examen'),
                 ),
@@ -86,14 +94,14 @@ class _InicioState extends State<Inicio> with SingleTickerProviderStateMixin {
                 child: FilledButton.tonalIcon(
                   onPressed: () => widget.abrirModulo(2),
                   icon: const Icon(Icons.add_rounded, size: 18),
-                  label: const Text('Nuevo temario'),
+                  label: const Text('Asesoría'),
                 ),
               ),
             ],
           );
         },
       ),
-      _Resumen(entrada),
+      _Resumen(entrada, widget.aula),
       Text('Herramientas', style: tema.textTheme.titleLarge),
       for (final (indice, modulo) in modulos.indexed)
         _Entrada(
@@ -156,15 +164,16 @@ class _Entrada extends StatelessWidget {
 }
 
 class _Resumen extends StatelessWidget {
-  const _Resumen(this.entrada);
+  const _Resumen(this.entrada, this.aula);
+  final Aula aula;
   final Animation<double> entrada;
   @override
   Widget build(BuildContext context) {
     final tema = Theme.of(context);
     final cifras = [
-      ('Exámenes', 12),
-      ('Temarios', 4),
-      ('Alumnos', alumnos.length),
+      ('PDF', aula.cantidadPdf),
+      ('Asesorías', aula.lista('asesorias').length),
+      ('Alumnos', aula.lista('alumnos').length),
     ];
     return Card(
       child: Padding(
@@ -174,7 +183,7 @@ class _Resumen extends StatelessWidget {
           children: [
             Text('Resumen', style: tema.textTheme.titleLarge),
             Text(
-              'Datos de demostración',
+              'Guardado en esta UGEL',
               style: tema.textTheme.bodySmall!.copyWith(
                 color: tema.colorScheme.onSurfaceVariant,
               ),

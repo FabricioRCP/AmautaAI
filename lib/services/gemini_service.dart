@@ -7,13 +7,10 @@ import '../models/examen.dart';
 import '../models/temario.dart';
 import 'agentes.dart';
 
-const modeloGemini = 'gemini-3.1-flash-lite';
-const claveGemini = String.fromEnvironment('GEMINI_API_KEY');
+import 'configuracion_ia.dart';
+export 'configuracion_ia.dart';
 
-class ErrorGemini implements Exception {
-  const ErrorGemini(this.mensaje);
-  final String mensaje;
-}
+const claveGemini = String.fromEnvironment('GEMINI_API_KEY');
 
 class GeminiService {
   GeminiService(this.cliente, {this.clave = claveGemini});
@@ -31,9 +28,7 @@ class GeminiService {
     required void Function(int) progreso,
   }) async {
     if (clave.trim().isEmpty) {
-      throw const ErrorGemini(
-        'Falta la clave de Gemini. Vuelve a iniciar la app con flutter run -d chrome --dart-define=GEMINI_API_KEY=TU_CLAVE',
-      );
+      throw const ErrorGemini('Configura la clave en el servidor de Amauta.');
     }
     dynamic anterior;
     Examen? examen;
@@ -91,9 +86,7 @@ class GeminiService {
     required int semanas,
   }) async {
     if (clave.trim().isEmpty) {
-      throw const ErrorGemini(
-        'Falta la clave de Gemini. Inicia la app con flutter run -d chrome --dart-define=GEMINI_API_KEY=TU_CLAVE',
-      );
+      throw const ErrorGemini('Configura la clave en el servidor de Amauta.');
     }
     for (int intento = 0; intento < 2; intento++) {
       if (_cerrado) throw const ErrorGemini('Se cerró la generación.');
@@ -125,14 +118,37 @@ class GeminiService {
     );
   }
 
-  Future<dynamic> _llamar(
+  Future<dynamic> consultar(
+    Agente agente,
     String sistema,
     Map<String, dynamic> datos,
     Map<String, dynamic> esquema,
   ) async {
+    for (var intento = 0; ; intento++) {
+      try {
+        return await _llamar(sistema, datos, esquema, agente: agente);
+      } on ErrorGemini catch (e) {
+        if (!e.mensaje.startsWith('Límite') || intento >= 2) rethrow;
+        await Future<void>.delayed(Duration(seconds: 4 << intento));
+      }
+    }
+  }
+
+  Future<dynamic> _llamar(
+    String sistema,
+    Map<String, dynamic> datos,
+    Map<String, dynamic> esquema, {
+    Agente? agente,
+  }) async {
+    final modelo = agente?.modelo ?? modeloGemini;
+    final gemma = agente?.usaGemma ?? false;
+    if (gemma) {
+      sistema +=
+          ' Responde únicamente con JSON válido según este esquema: ${jsonEncode(esquema)}';
+    }
     final uri = Uri.https(
       'generativelanguage.googleapis.com',
-      '/v1beta/models/$modeloGemini:generateContent',
+      '/v1beta/models/$modelo:generateContent',
     );
     late http.Response r;
     try {
@@ -157,10 +173,11 @@ class GeminiService {
                   ],
                 },
               ],
-              'generationConfig': {
-                'responseMimeType': 'application/json',
-                'responseJsonSchema': esquema,
-              },
+              if (!gemma)
+                'generationConfig': {
+                  'responseMimeType': 'application/json',
+                  'responseJsonSchema': esquema,
+                },
             }),
           )
           .timeout(const Duration(seconds: 90));
@@ -203,7 +220,10 @@ class GeminiService {
           .where((p) => p['thought'] != true)
           .map((p) => p['text'])
           .whereType<String>()
-          .join(),
+          .join()
+          .trim()
+          .replaceFirst(RegExp(r'^```(?:json)?\s*', caseSensitive: false), '')
+          .replaceFirst(RegExp(r'\s*```$'), ''),
     );
   }
 }

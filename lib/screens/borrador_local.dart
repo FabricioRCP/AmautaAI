@@ -4,7 +4,8 @@ import '../models/borrador_perfil.dart';
 import '../widgets/accion_principal.dart';
 
 class BorradorLocal extends StatefulWidget {
-  const BorradorLocal(this.propuesta, {super.key});
+  const BorradorLocal(this.propuesta, {super.key, this.conIA = false});
+  final bool conIA;
   final BorradorPerfil propuesta;
   @override
   State<BorradorLocal> createState() => _BorradorLocalState();
@@ -42,7 +43,7 @@ class _BorradorLocalState extends State<BorradorLocal> {
     return Scaffold(
       appBar: AppBar(
         leading: CloseButton(onPressed: () => Navigator.pop(context)),
-        title: const Text('Borrador local'),
+        title: Text(widget.conIA ? 'Borrador de Gemini' : 'Borrador local'),
       ),
       body: SafeArea(
         top: false,
@@ -57,8 +58,10 @@ class _BorradorLocalState extends State<BorradorLocal> {
                 style: t.textTheme.titleLarge,
               ),
               const SizedBox(height: 8),
-              const Text(
-                'Se preparó en este dispositivo con los datos de tu perfil, sin IA. Al aplicarlo se actualizarán solo estos tres apartados.',
+              Text(
+                widget.conIA
+                    ? 'Borrador generado por IA. Revísalo y corrígelo.'
+                    : 'Se preparó en este dispositivo con los datos de tu perfil, sin IA. Al aplicarlo se actualizarán solo estos tres apartados.',
               ),
               for (final (control, nombre, pista) in [
                 (

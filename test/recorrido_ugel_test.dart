@@ -1,76 +1,11 @@
 import 'package:amauta_ai/data/ugel.dart';
 import 'package:amauta_ai/models/ugel.dart';
-import 'package:amauta_ai/screens/examenes.dart';
+
 import 'package:amauta_ai/screens/seleccion_ugel.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
-  Future<void> abrirEjemplo(
-    WidgetTester tester, {
-    bool reducirMovimiento = false,
-  }) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(320, 640);
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: ThemeData.dark(),
-        home: MediaQuery(
-          data: MediaQueryData(
-            size: const Size(320, 640),
-            disableAnimations: reducirMovimiento,
-          ),
-          child: const Scaffold(
-            body: Examenes(ugel: 'UGEL Puno', contexto: ''),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    final ejemplo = find.text('Ver examen de ejemplo');
-    await tester.scrollUntilVisible(
-      ejemplo,
-      180,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(ejemplo);
-    await tester.pump();
-  }
-
-  testWidgets('El ejemplo identifica la simulación y presenta los tres pasos', (
-    tester,
-  ) async {
-    await abrirEjemplo(tester);
-    expect(find.text('Datos de demostración'), findsOneWidget);
-    expect(find.text('Creando preguntas…'), findsOneWidget);
-    expect(find.text('En espera'), findsNWidgets(2));
-    await tester.pump(const Duration(milliseconds: 1150));
-    expect(find.textContaining('Verificando contenido'), findsOneWidget);
-    await tester.pump(const Duration(seconds: 1));
-    expect(find.textContaining('Ajustando al contexto'), findsOneWidget);
-    expect(find.text('Completado'), findsNWidgets(2));
-    await tester.tap(find.text('Saltar al resultado'));
-    await tester.pumpAndSettle();
-    expect(find.text('La feria local'), findsOneWidget);
-    expect(
-      tester.getCenter(find.text('Copiar')).dy,
-      tester.getCenter(find.text('Generar otro')).dy,
-    );
-  });
-
-  testWidgets(
-    'Al reducir el movimiento, el ejemplo abre directamente el resultado',
-    (tester) async {
-      await abrirEjemplo(tester, reducirMovimiento: true);
-      expect(find.text('Saltar al resultado'), findsNothing);
-      expect(find.text('La feria local'), findsOneWidget);
-      await tester.pumpAndSettle();
-    },
-  );
-
   testWidgets(
     'El contexto guardado pertenece a su UGEL y los accesos abren el módulo correcto',
     (tester) async {
@@ -158,24 +93,29 @@ void main() {
       await volver();
       expect(indicador, findsOneWidget);
       await tocar(find.text('Nuevo examen'));
-      await tocar(find.text('Ver examen de ejemplo'));
-      await tocar(find.text('Clave de respuestas'));
-      expect(find.textContaining('En total son 24'), findsOneWidget);
-      await tocar(find.byIcon(Icons.home_rounded));
-      await tocar(find.text('Nuevo temario'));
-      await tocar(find.text('Ver temario de ejemplo'));
-      expect(find.text('El agua en la comunidad'), findsOneWidget);
+      expect(find.text('Crear material'), findsOneWidget);
+      await volver();
+      await tocar(find.byIcon(Icons.fact_check_rounded).last);
+      expect(find.text('Mis exámenes'), findsOneWidget);
+      await tocar(find.byIcon(Icons.menu_book_rounded).last);
+      expect(find.text('Nueva asesoría'), findsOneWidget);
       await tocar(find.byIcon(Icons.insights_rounded).last);
+      await tocar(find.text('Cargar tres ejemplos ficticios'));
       await tocar(find.text('Milo Brisa'));
-      expect(find.text('Promedio de 57 %'), findsOneWidget);
+      expect(find.text('En riesgo'), findsOneWidget);
       await volver();
       await volver();
+      expect(find.text('Nueva asesoría'), findsOneWidget);
+      await volver();
+      expect(find.text('Mis exámenes'), findsOneWidget);
+      await volver();
+      await tocar(find.byTooltip('Cambiar UGEL'));
       await entrar('Cusco');
       expect(indicador, findsNothing);
       await tocar(espacio);
       expect(tester.widget<TextField>(zona).controller!.text, isEmpty);
       await volver();
-      await volver();
+      await tocar(find.byTooltip('Cambiar UGEL'));
       await entrar('Puno');
       await tocar(espacio);
       expect(tester.widget<TextField>(zona).controller!.text, 'Quinua');

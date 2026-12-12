@@ -1,3 +1,5 @@
+import '../widgets/logo_amauta.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../data/ugel.dart';
@@ -176,10 +178,7 @@ class _SeleccionUgelState extends State<SeleccionUgel> {
 
     return Scaffold(
       appBar: AppBar(
-        leading: Icon(
-          Icons.terrain_rounded,
-          color: Theme.of(context).colorScheme.secondary,
-        ),
+        leading: const Center(child: LogoAmauta(lado: 42)),
         titleSpacing: 0,
         title: const Text('Amauta'),
         actions: [

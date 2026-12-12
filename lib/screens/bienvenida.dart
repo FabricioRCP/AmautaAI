@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/tema.dart';
 import '../widgets/paisaje.dart';
+import '../widgets/logo_amauta.dart';
 
 // Incluye la transición final hacia el directorio.
 const duracionBienvenida = Duration(seconds: 5);
@@ -67,7 +68,7 @@ class _BienvenidaState extends State<Bienvenida>
       );
     }
 
-    const montana = Icon(Icons.terrain_rounded, color: oro, size: 84);
+    const montana = LogoAmauta();
     final portada = Material(
       color: bosque,
       child: Stack(

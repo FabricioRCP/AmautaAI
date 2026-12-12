@@ -1,3 +1,6 @@
+import '../models/aula.dart';
+import '../widgets/logo_amauta.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../models/perfil_ugel.dart';
@@ -30,6 +33,24 @@ class Menu extends StatefulWidget {
 
 class _MenuState extends State<Menu> {
   int actual = 0;
+  final historial = <int>[];
+  late final aula = Aula(widget.seleccion.id, widget.ugel, widget.perfiles);
+
+  @override
+  void dispose() {
+    aula.dispose();
+    super.dispose();
+  }
+
+  void volver() {
+    if (historial.isEmpty) {
+      Navigator.pop(context);
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    setState(() => actual = historial.removeLast());
+  }
+
   bool abrioSeguimiento = false;
   late PerfilUgel perfil = widget.perfiles.leer(widget.seleccion.id);
 
@@ -47,6 +68,7 @@ class _MenuState extends State<Menu> {
     if (actual == indice) return;
     FocusScope.of(context).unfocus();
     setState(() {
+      historial.add(actual);
       actual = indice;
       if (indice == 3) abrioSeguimiento = true;
     });
@@ -57,90 +79,96 @@ class _MenuState extends State<Menu> {
     final compacto =
         MediaQuery.sizeOf(context).width < 360 ||
         MediaQuery.textScalerOf(context).scale(14) > 15;
-    return Scaffold(
-      appBar: AppBar(
-        titleSpacing: 4,
-        title: AnimatedSwitcher(
-          duration: tiempo(context),
-          child: Text(
-            ['Amauta', 'Exámenes', 'Temarios', 'Seguimiento'][actual],
-            key: ValueKey(actual),
+    return PopScope(
+      canPop: historial.isEmpty,
+      onPopInvokedWithResult: (salio, _) {
+        if (!salio) volver();
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          leading: historial.isEmpty
+              ? const Center(child: LogoAmauta(lado: 40))
+              : BackButton(onPressed: volver),
+          titleSpacing: 0,
+          title: AnimatedSwitcher(
+            duration: tiempo(context),
+            child: Text(
+              ['Amauta', 'Exámenes', 'Asesoría', 'Seguimiento'][actual],
+              key: ValueKey(actual),
+            ),
           ),
-        ),
-        actions: [
-          IconButton(
-            tooltip: 'Espacio de la UGEL',
-            icon: const Hero(
-              tag: 'espacio-ugel',
-              child: Icon(Icons.location_city_rounded),
-            ),
-            onPressed: abrirEspacio,
-          ),
-          CambiarTema(widget.alCambiarTema),
-        ],
-      ),
-      body: EntradaSuave(
-        paso: actual,
-        child: IndexedStack(
-          index: actual,
-          children: [
-            Inicio(
-              ugel: widget.ugel,
-              perfil: perfil,
-              abrirModulo: seleccionar,
-              abrirEspacio: abrirEspacio,
-            ),
-            TickerMode(
-              enabled: actual == 1,
-              child: Examenes(
-                ugel: widget.ugel,
-                contexto: perfil.zona,
-                perfil: perfil,
+          actions: [
+            if (actual == 0)
+              IconButton(
+                tooltip: 'Cambiar UGEL',
+                onPressed: () => Navigator.pop(context),
+                icon: const Icon(Icons.swap_horiz_rounded),
               ),
-            ),
-            TickerMode(
-              enabled: actual == 2,
-              child: Temarios(
-                ugel: widget.ugel,
-                contexto: perfil.zona,
-                perfil: perfil,
+            IconButton(
+              tooltip: 'Espacio de la UGEL',
+              icon: const Hero(
+                tag: 'espacio-ugel',
+                child: Icon(Icons.location_city_rounded),
               ),
+              onPressed: abrirEspacio,
             ),
-            if (abrioSeguimiento)
-              Seguimiento(widget.ugel)
-            else
-              const SizedBox.shrink(),
+            CambiarTema(widget.alCambiarTema),
           ],
         ),
-      ),
-      bottomNavigationBar: NavigationBar(
-        height: compacto ? 62 : 76,
-        selectedIndex: actual,
-        onDestinationSelected: seleccionar,
-        animationDuration: Duration(
-          milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 250,
+        body: EntradaSuave(
+          paso: actual,
+          child: ListenableBuilder(
+            listenable: aula,
+            builder: (_, _) => IndexedStack(
+              index: actual,
+              children: [
+                Inicio(
+                  aula: aula,
+                  nuevoExamen: () => nuevoMaterial(context, aula, perfil),
+                  ugel: widget.ugel,
+                  perfil: perfil,
+                  abrirModulo: seleccionar,
+                  abrirEspacio: abrirEspacio,
+                ),
+                TickerMode(enabled: actual == 1, child: Examenes(aula, perfil)),
+                TickerMode(enabled: actual == 2, child: Temarios(aula, perfil)),
+                if (abrioSeguimiento)
+                  Seguimiento(aula, perfil)
+                else
+                  const SizedBox.shrink(),
+              ],
+            ),
+          ),
         ),
-        labelBehavior: compacto
-            ? NavigationDestinationLabelBehavior.alwaysHide
-            : NavigationDestinationLabelBehavior.alwaysShow,
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.home_rounded),
-            label: 'Inicio',
+        bottomNavigationBar: NavigationBar(
+          height: compacto ? 62 : 76,
+          selectedIndex: actual,
+          onDestinationSelected: seleccionar,
+          animationDuration: Duration(
+            milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 250,
           ),
-          NavigationDestination(
-            icon: Icon(Icons.fact_check_rounded),
-            label: 'Exámenes',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.menu_book_rounded),
-            label: 'Temarios',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.insights_rounded),
-            label: 'Seguimiento',
-          ),
-        ],
+          labelBehavior: compacto
+              ? NavigationDestinationLabelBehavior.alwaysHide
+              : NavigationDestinationLabelBehavior.alwaysShow,
+          destinations: const [
+            NavigationDestination(
+              icon: Icon(Icons.home_rounded),
+              label: 'Inicio',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.fact_check_rounded),
+              label: 'Exámenes',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.menu_book_rounded),
+              label: 'Asesoría',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.insights_rounded),
+              label: 'Seguimiento',
+            ),
+          ],
+        ),
       ),
     );
   }

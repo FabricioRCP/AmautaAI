@@ -1,8 +1,16 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
+
+import '../services/ia.dart';
 
 import '../data/areas_curriculares.dart';
 import '../data/grados.dart';
-import '../data/practica_feria.dart';
+import '../models/aula.dart';
+import '../services/examen_pdf.dart';
+import '../services/asesor_local.dart';
+import '../widgets/controles.dart';
 import '../data/temas_examen.dart';
 import '../models/perfil_ugel.dart';
 import '../models/plan_examen.dart';
@@ -14,18 +22,18 @@ import '../widgets/panel_perfil.dart';
 import '../widgets/resumen_perfil.dart';
 import '../widgets/selector_opciones.dart';
 import '../widgets/transiciones.dart';
-import 'revision_examenes.dart';
+import 'visor_pdf.dart';
 
 class FormularioExamen extends StatefulWidget {
   const FormularioExamen({
     super.key,
-    required this.ugel,
+    required this.aula,
     this.perfil,
-    required this.ejemplo,
+    required this.tipo,
   });
-  final String ugel;
+  final Aula aula;
+  final String tipo;
   final PerfilUgel? perfil;
-  final Widget Function(VoidCallback cerrar) ejemplo;
 
   @override
   State<FormularioExamen> createState() => _FormularioExamenState();
@@ -39,7 +47,107 @@ class _FormularioExamenState extends State<FormularioExamen> {
   String nivel = 'Primaria', curso = 'Matemática';
   final elegidos = <String>{};
   bool? segundaLengua;
-  bool mostrarEjemplo = false;
+  late String tipo = widget.tipo;
+  String docente = '', colegio = '', seccion = '', capacidad = '';
+  final preguntasPorArea = <(String, String), List<Registro>>{};
+  List<Registro> get propias =>
+      preguntasPorArea.putIfAbsent((nivel, curso), () => []);
+  bool creando = false;
+  bool usarGemini = ia.disponible;
+  bool rapido = false;
+  Agente? paso;
+  Timer? espera;
+  String? consulta, errorIA;
+  Map<String, Registro>? sugerencias;
+  int version = 0;
+
+  void programarConsulta(List<PlanGrado> planes) {
+    final id = usarGemini && planes.isNotEmpty
+        ? jsonEncode([
+            nivel,
+            grados,
+            curso,
+            tema.text.trim(),
+            tipo,
+            perfil.aJson(),
+          ])
+        : null;
+    if (id == consulta) return;
+    consulta = id;
+    final actual = ++version;
+    espera?.cancel();
+    sugerencias = null;
+    errorIA = null;
+    if (id == null) return;
+    espera = Timer(const Duration(milliseconds: 1000), () async {
+      try {
+        final respuestas = await EvaluacionIA(
+          ia,
+          widget.aula.ugel,
+          perfil,
+          tipo,
+          planes,
+        ).recomendar();
+        if (mounted && version == actual) {
+          setState(() => sugerencias = respuestas);
+        }
+      } on ErrorGemini catch (e) {
+        if (mounted && version == actual) setState(() => errorIA = e.mensaje);
+      }
+    });
+  }
+
+  PlanGrado aplicarSugerencia(PlanGrado plan) {
+    final g = sugerencias?[plan.grado];
+    if (g == null) return plan;
+    return PlanGrado(
+      nivel: plan.nivel,
+      grado: plan.grado,
+      ciclo: plan.ciclo,
+      curso: plan.curso,
+      tema: plan.tema,
+      sugerencia: (
+        dificultad: g['dificultad'] as String,
+        preguntas: g['cantidad'] as int,
+        minutos: g['minutos'] as int,
+      ),
+      motivo: g['motivo'],
+      ajuste: plan.ajuste,
+    );
+  }
+
+  Widget progreso() {
+    final pasos = Agente.values.take(7).where((a) => !rapido || !a.usaGemma);
+    return ContenidoPagina([
+      if (!usarGemini || paso == null) ...[
+        const LinearProgressIndicator(),
+        const Text('Preparando los PDF y la clave…'),
+      ] else ...[
+        Text(
+          'Preparando material',
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
+        for (final a in pasos)
+          Card(
+            child: ListTile(
+              title: Text(a.titulo),
+              subtitle: Text('${a.familia} · ${a.tarea}'),
+              leading: paso == a
+                  ? const SizedBox.square(
+                      dimension: 24,
+                      child: CircularProgressIndicator(strokeWidth: 3),
+                    )
+                  : Icon(
+                      a.index < paso!.index
+                          ? Icons.check_circle
+                          : Icons.schedule_outlined,
+                    ),
+            ),
+          ),
+      ],
+    ]);
+  }
+
   bool seleccionManual = false;
 
   PerfilUgel get perfil => widget.perfil ?? vacio;
@@ -78,6 +186,7 @@ class _FormularioExamenState extends State<FormularioExamen> {
 
   @override
   void dispose() {
+    espera?.cancel();
     tema.dispose();
     super.dispose();
   }
@@ -197,7 +306,9 @@ class _FormularioExamenState extends State<FormularioExamen> {
     setState(() {
       seleccionManual = true;
       if (segunda != usaCastellano) segundaLengua = segunda;
-      if (curso != nuevo) ajustes.clear();
+      if (curso != nuevo) {
+        ajustes.clear();
+      }
       curso = nuevo;
       revisarCurso();
     });
@@ -280,6 +391,7 @@ class _FormularioExamenState extends State<FormularioExamen> {
       children: [
         TextField(
           key: const ValueKey('tema'),
+          maxLength: 120,
           controller: tema,
           minLines: 1,
           maxLines: 4,
@@ -336,42 +448,209 @@ class _FormularioExamenState extends State<FormularioExamen> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    if (mostrarEjemplo) {
-      return widget.ejemplo(() => setState(() => mostrarEjemplo = false));
-    }
-    final t = Theme.of(context);
-    final planes = recomendarPorGrado(
-      nivel: nivel,
-      grados: grados,
-      curso: curso,
-      tema: tema.text,
-      perfil: perfil,
-      ajustes: ajustes,
-    );
-    final tienePractica = planes.isNotEmpty && planes.every(admitePractica);
-    final varios = planes.length > 1;
-    final etiqueta = tienePractica
-        ? (varios ? 'Preparar ${planes.length} prácticas' : 'Preparar práctica')
-        : (varios ? 'Revisar ${planes.length} planes' : 'Revisar plan');
-    return ContenidoPagina([
-      Portada('Nuevo examen', widget.ugel, breve: true),
-      Row(
-        children: [
-          Expanded(child: Text('Tu clase', style: t.textTheme.titleLarge)),
-          Flexible(
-            flex: 2,
-            child: TextButton.icon(
-              icon: const Icon(Icons.play_circle_outline_rounded, size: 18),
-              label: const Text('Ver examen de ejemplo'),
-              onPressed: () {
-                FocusScope.of(context).unfocus();
-                setState(() => mostrarEjemplo = true);
-              },
-            ),
+  Future<void> editarPregunta([Registro? q]) async {
+    String grado = q?['grado'] ?? grados.first;
+    String texto = q?['texto'] ?? '', criterio = q?['criterio'] ?? '';
+    final form = GlobalKey<FormState>();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        title: const Text('Pregunta propia'),
+        content: Form(
+          key: form,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 12,
+            children: [
+              listaOpciones('Grado', grados, grado, (v) => grado = v),
+              for (final esTexto in [true, false])
+                TextFormField(
+                  initialValue: esTexto ? texto : criterio,
+                  maxLines: 4,
+                  minLines: 2,
+                  maxLength: 300,
+                  decoration: InputDecoration(
+                    labelText: esTexto ? 'Pregunta' : 'Criterio o solución',
+                  ),
+                  validator: (v) => v == null || v.trim().isEmpty
+                      ? 'Completa este dato.'
+                      : null,
+                  onChanged: (v) {
+                    if (esTexto) {
+                      texto = v.trim();
+                    } else {
+                      criterio = v.trim();
+                    }
+                  },
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (form.currentState!.validate()) Navigator.pop(ctx, true);
+            },
+            child: const Text('Guardar'),
           ),
         ],
+      ),
+    );
+    if (!mounted || ok != true) return;
+    setState(() {
+      final registro = {'grado': grado, 'texto': texto, 'criterio': criterio};
+      if (q == null) {
+        propias.add(registro);
+      } else {
+        propias[propias.indexOf(q)] = registro;
+      }
+    });
+  }
+
+  Future<void> generar(List<PlanGrado> planes) async {
+    if (creando || planes.isEmpty) return;
+    for (final plan in planes) {
+      if (propias.where((e) => e['grado'] == plan.grado).length >
+          plan.valores.preguntas) {
+        avisar(
+          context,
+          'Aumenta la cantidad de preguntas de ${plan.grado} para incluir todas las tuyas.',
+        );
+        return;
+      }
+    }
+    FocusScope.of(context).unfocus();
+    setState(() {
+      creando = true;
+      paso = null;
+      errorIA = null;
+    });
+    try {
+      final aula = widget.aula;
+      MaterialIA? generado;
+      if (usarGemini) {
+        generado = await EvaluacionIA(ia, aula.ugel, perfil, tipo, planes)
+            .generar(
+              propias: propias,
+              capacidad: capacidad,
+              rapido: rapido,
+              analisis: sugerencias,
+              progreso: (a) {
+                if (!mounted) {
+                  throw const ErrorGemini('Se cerró la generación.');
+                }
+                setState(() => paso = a);
+              },
+            );
+        if (!mounted) return;
+        setState(() => paso = null);
+      }
+      final archivos = await producirMaterial(
+        aula,
+        planes,
+        tipo: tipo,
+        docente: docente,
+        institucion: colegio,
+        seccion: seccion,
+        capacidad: capacidad,
+        propias: propias,
+        generado: generado,
+      );
+      if (!mounted) return;
+      final ejemplos = [
+        for (final plan in planes)
+          if (plan.ajuste != null)
+            ejemploDocente(plan, perfil, planes.length > 1),
+        ...aula.lista('aprendizaje'),
+      ].take(60).toList();
+      await aula.guardarPdf(archivos, ejemplos: ejemplos);
+      if (!mounted) return;
+      final mensaje = aula.almacen.persistente
+          ? '$tipo guardado en Mis exámenes'
+          : 'Guardado solo en esta sesión. Descarga una copia.';
+      Navigator.pushReplacement(
+        context,
+        rutaSuave(context, (_) => VisorPdf(archivos.first, aviso: mensaje)),
+      );
+    } on ErrorGemini catch (e) {
+      if (mounted) {
+        setState(() {
+          creando = false;
+          errorIA = '${paso?.titulo ?? "Gemini"} · ${e.mensaje}';
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => creando = false);
+        avisar(
+          context,
+          'No se pudo crear o guardar el PDF. Revisa el espacio disponible e inténtalo de nuevo.',
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    if (creando) return progreso();
+    final iniciales = recomendarConModelo(
+      recomendarPorGrado(
+        nivel: nivel,
+        grados: grados,
+        curso: curso,
+        tema: tema.text,
+        perfil: perfil,
+        ajustes: ajustes,
+      ),
+      perfil,
+      widget.aula.lista('aprendizaje'),
+    );
+    programarConsulta(iniciales);
+    final planes = iniciales.map(aplicarSugerencia).toList();
+    final esperando =
+        usarGemini &&
+        consulta != null &&
+        sugerencias == null &&
+        errorIA == null;
+    final cargado =
+        perfil.aJson().isNotEmpty ||
+        widget.aula.lista('aprendizaje').isNotEmpty;
+    return ContenidoPagina([
+      Portada(
+        tipo == 'Examen' ? 'Nuevo examen' : tipo,
+        widget.aula.ugel,
+        breve: true,
+      ),
+      if (ia.disponible) ...[
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Usar Gemini'),
+          subtitle: usarGemini ? const Text(avisoIA) : null,
+          value: usarGemini,
+          onChanged: (v) => setState(() => usarGemini = v),
+        ),
+        if (usarGemini)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Modo rápido'),
+            subtitle: Text(
+              rapido ? '4 agentes de Gemini' : '7 agentes de Gemini y Gemma',
+            ),
+            value: rapido,
+            onChanged: (v) => setState(() => rapido = v),
+          ),
+      ],
+      SelectorOpciones(
+        'Material',
+        tiposMaterial,
+        tipo,
+        (v) => setState(() => tipo = v),
       ),
       SelectorOpciones(
         'Nivel',
@@ -382,34 +661,77 @@ class _FormularioExamenState extends State<FormularioExamen> {
       selectorGrados(),
       selectorCurso(),
       campoTema(),
-      const Divider(height: 1),
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.tune_rounded, color: t.colorScheme.secondary),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Recomendación local',
-                  style: t.textTheme.titleLarge,
+      if (!ia.disponible)
+        const Text('Modo local · Abre Amauta.command para usar Gemini.'),
+      Card(
+        child: ExpansionTile(
+          title: const Text('Datos del encabezado'),
+          subtitle: const Text('Opcionales · puedes completarlos a mano'),
+          leading: const Icon(Icons.add_circle_outline_rounded),
+          childrenPadding: const EdgeInsets.all(14),
+          children: [
+            for (final (nombre, valor, cambiar)
+                in <(String, String, ValueChanged<String>)>[
+                  ('Institución Educativa', colegio, (v) => colegio = v),
+                  ('Docente', docente, (v) => docente = v),
+                  ('Sección', seccion, (v) => seccion = v),
+                  ('Capacidad evaluada', capacidad, (v) => capacidad = v),
+                ])
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: TextFormField(
+                  initialValue: valor,
+                  maxLength: 80,
+                  decoration: InputDecoration(
+                    labelText: nombre,
+                    counterText: '',
+                  ),
+                  onChanged: cambiar,
                 ),
               ),
-            ],
+          ],
+        ),
+      ),
+      if (esperando) const LinearProgressIndicator(),
+      if (errorIA != null)
+        Bloque([
+          Text(errorIA!, style: TextStyle(color: t.colorScheme.error)),
+          if (sugerencias == null)
+            TextButton(
+              onPressed: () => setState(() => consulta = null),
+              child: const Text('Reintentar recomendación'),
+            ),
+          OutlinedButton(
+            onPressed: () => setState(() => usarGemini = false),
+            child: const Text('Usar modo local'),
           ),
-          const SizedBox(height: 8),
-          Text(
-            planes.isEmpty
-                ? 'Completa la selección y el tema para ver la propuesta.'
-                : perfil.aJson().isEmpty
-                ? 'Usamos valores de referencia. Completa el Espacio de la UGEL para adaptarlos a tu grupo.'
-                : 'Ajusta cada propuesta con el lápiz o conserva los valores sugeridos.',
-            style: t.textTheme.bodyMedium!.copyWith(
-              color: t.colorScheme.onSurfaceVariant,
+        ]),
+      Row(
+        children: [
+          Icon(Icons.tune_rounded, color: t.colorScheme.secondary),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              sugerencias != null
+                  ? 'Recomendado por Gemini'
+                  : esperando
+                  ? 'Consultando a Gemini…'
+                  : cargado
+                  ? 'Recomendado por IA local'
+                  : 'Valores de referencia',
+              style: t.textTheme.titleLarge,
             ),
           ),
         ],
+      ),
+      Text(
+        planes.isEmpty
+            ? 'Elige grados y escribe un tema.'
+            : usarGemini && (esperando || sugerencias != null)
+            ? 'Revisa los valores de cada grado. Puedes cambiarlos con el lápiz.'
+            : cargado
+            ? 'El modelo compara casos de ejemplo y tus ajustes anteriores en esta UGEL. Usa el lápiz para cambiar la propuesta.'
+            : 'Completa el Espacio de la UGEL para personalizar las sugerencias. Puedes ajustar cada grado.',
       ),
       for (final plan in planes)
         TarjetaGrado(
@@ -423,32 +745,39 @@ class _FormularioExamenState extends State<FormularioExamen> {
             }
           }),
         ),
-      if (planes.isNotEmpty)
-        Text(
-          tienePractica
-              ? 'Incluye ejercicios de multiplicación preparados en este dispositivo para cada grado.'
-              : 'El plan reúne el tema, la dificultad, la cantidad de preguntas y el tiempo. No incluye preguntas redactadas.',
-          style: t.textTheme.bodySmall!.copyWith(
-            color: t.colorScheme.onSurfaceVariant,
-          ),
+      if (planes.isNotEmpty) ...[
+        Text('Personaliza las preguntas', style: t.textTheme.titleMedium),
+        const Text(
+          'Tus preguntas reemplazan las primeras del grado elegido. Amauta completa las demás con ejercicios o consignas abiertas. Revisa el PDF antes de aplicarlo.',
         ),
+        for (final q in propias)
+          if (elegidos.contains(q['grado']))
+            Card(
+              child: ListTile(
+                title: Text(q['texto']),
+                subtitle: Text(q['grado']),
+                onTap: () => editarPregunta(q),
+                trailing: IconButton(
+                  tooltip: 'Quitar pregunta',
+                  onPressed: () => setState(() => propias.remove(q)),
+                  icon: const Icon(Icons.close_rounded),
+                ),
+              ),
+            ),
+        OutlinedButton.icon(
+          onPressed: editarPregunta,
+          icon: const Icon(Icons.add_rounded),
+          label: const Text('Añadir pregunta'),
+        ),
+      ],
       AccionPrincipal(
-        etiqueta,
-        Icons.arrow_forward_rounded,
+        'Generar PDF y clave',
+        Icons.picture_as_pdf_rounded,
         key: const ValueKey('revisarPlanes'),
         degradado: true,
-        alPulsar: planes.isEmpty
+        alPulsar: planes.isEmpty || (usarGemini && sugerencias == null)
             ? null
-            : () {
-                FocusScope.of(context).unfocus();
-                Navigator.push(
-                  context,
-                  rutaSuave(
-                    context,
-                    (_) => RevisionExamenes(widget.ugel, planes),
-                  ),
-                );
-              },
+            : () => generar(planes),
       ),
       if (perfil.aJson().isNotEmpty) AccesoPerfil(perfil),
     ]);

@@ -12,12 +12,15 @@ PageRoute<void> rutaSuave(BuildContext context, WidgetBuilder construir) {
       final avance = animacion.drive(CurveTween(curve: Curves.easeOutCubic));
       return FadeTransition(
         opacity: avance,
-        child: SlideTransition(
-          position: Tween(
-            begin: const Offset(.055, 0),
-            end: Offset.zero,
-          ).animate(avance),
-          child: child,
+        child: ScaleTransition(
+          scale: Tween(begin: .975, end: 1.0).animate(avance),
+          child: SlideTransition(
+            position: Tween(
+              begin: const Offset(.055, 0),
+              end: Offset.zero,
+            ).animate(avance),
+            child: child,
+          ),
         ),
       );
     },

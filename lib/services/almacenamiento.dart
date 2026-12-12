@@ -20,6 +20,26 @@ class Almacenamiento {
     }
   }
 
+  String? texto(String id) => _temporales[id] ?? _caja?.get(id);
+
+  Iterable<String> claves(String prefijo) => {
+    ...?_caja?.keys.whereType<String>(),
+    ..._temporales.keys,
+  }.where((k) => k.startsWith(prefijo));
+
+  Future<void> escribir(Map<String, String> valores) async {
+    if (_caja == null) {
+      _temporales.addAll(valores);
+      return;
+    }
+    await _caja.putAll(valores);
+  }
+
+  Future<void> borrar(String id) async {
+    await _caja?.delete(id);
+    _temporales.remove(id);
+  }
+
   PerfilUgel leer(String id) {
     final texto = _temporales[id] ?? _caja?.get(id);
     if (texto == null) return PerfilUgel();

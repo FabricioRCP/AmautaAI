@@ -9,7 +9,11 @@ import 'widgets/marco_movil.dart';
 import 'theme/tema.dart';
 import 'widgets/aviso.dart';
 
-void main() {
+import 'services/ia.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await ia.detectar();
   GoogleFonts.config.allowRuntimeFetching = false;
   runApp(const Amauta());
 }
@@ -21,7 +25,7 @@ class Amauta extends StatefulWidget {
 }
 
 class _AmautaState extends State<Amauta> {
-  ThemeMode modo = ThemeMode.system;
+  ThemeMode modo = ThemeMode.light;
   late final claro = crearTema(Brightness.light);
   late final oscuro = crearTema(Brightness.dark);
   late Future<DirectorioUgel> directorio = DirectorioUgel.cargar();

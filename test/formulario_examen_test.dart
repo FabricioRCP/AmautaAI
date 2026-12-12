@@ -5,7 +5,8 @@ import 'package:amauta_ai/data/temas_examen.dart';
 import 'package:amauta_ai/models/perfil_ugel.dart';
 import 'package:amauta_ai/models/plan_examen.dart';
 import 'package:amauta_ai/screens/formulario_examen.dart';
-import 'package:amauta_ai/screens/resultado_examen.dart';
+import 'package:amauta_ai/models/aula.dart';
+import 'package:amauta_ai/services/almacenamiento.dart';
 import 'package:amauta_ai/services/recomendacion_local.dart';
 import 'package:amauta_ai/widgets/accion_principal.dart';
 import 'package:amauta_ai/widgets/ajustes_grado.dart';
@@ -172,9 +173,9 @@ void main() {
         ),
         home: Scaffold(
           body: FormularioExamen(
-            ugel: 'UGEL La Unión',
+            aula: Aula('040009', 'UGEL La Unión', Almacenamiento()),
             perfil: perfil,
-            ejemplo: (_) => const SizedBox.shrink(),
+            tipo: 'Examen',
           ),
         ),
       ),
@@ -214,7 +215,7 @@ void main() {
       await abrir(tester, PerfilUgel());
       await tocar(tester, id('grado-3.º'));
       expect(find.text('Multigrado · 2 planes independientes'), findsOneWidget);
-      await ver(tester, find.textContaining('Usamos valores de referencia'));
+      await ver(tester, find.textContaining('Valores de referencia'));
       await tocar(tester, find.byTooltip('Editar 3.º de primaria'));
       await tocar(tester, find.text('Avanzada'));
       await tester.enterText(id('Preguntas'), '0');
@@ -232,23 +233,14 @@ void main() {
       ));
       await ver(tester, id('plan-4.º de primaria'));
       expect(leer(tester, '4.º de primaria').valores.preguntas, 10);
-      await tocar(tester, find.text('Preparar 2 prácticas'));
-      await tocar(tester, find.text('Abrir práctica de 3.º'));
-      final a = tester
-          .widget<ResultadoExamen>(find.byType(ResultadoExamen))
-          .examen;
+      final b = practicaFeria(leer(tester, '4.º de primaria'));
+      await tester.drag(find.byType(ListView).first, const Offset(0, 360));
+      await tester.pumpAndSettle();
+      await ver(tester, id('plan-3.º de primaria'));
+      final a = practicaFeria(leer(tester, '3.º de primaria'));
       expect(a.preguntas, hasLength(6));
-      await tocar(tester, find.text('Ver planes'));
-      await tocar(tester, find.text('Abrir práctica de 4.º'));
-      final b = tester
-          .widget<ResultadoExamen>(find.byType(ResultadoExamen))
-          .examen;
       expect(b.preguntas, hasLength(10));
       expect(a.preguntas.first.enunciado, isNot(b.preguntas.first.enunciado));
-      await tocar(tester, find.text('Ver planes'));
-      await tocar(tester, find.text('Volver a editar'));
-      await tester.drag(find.byType(ListView).first, const Offset(0, 380));
-      await tester.pumpAndSettle();
       await tocar(tester, find.text('Usar recomendación'));
       expect(leer(tester, '3.º de primaria').valores.preguntas, 8);
       expect(tester.takeException(), isNull);
@@ -286,10 +278,10 @@ void main() {
       await ver(tester, id('tema'));
       await tester.enterText(id('tema'), 'Convivencia y diálogo');
       await tester.pumpAndSettle();
-      await tocar(tester, find.text('Revisar plan'));
-      expect(find.text('Convivencia y diálogo'), findsOneWidget);
-      expect(find.textContaining('Desarrollo Personal'), findsOneWidget);
-      expect(find.text('Plan de evaluación'), findsOneWidget);
+      await ver(tester, id('plan-1.º de secundaria'));
+      expect(leer(tester, '1.º de secundaria').tema, 'Convivencia y diálogo');
+      expect(leer(tester, '1.º de secundaria').curso, area);
+      await ver(tester, find.text('Generar PDF y clave'));
       expect(tester.takeException(), isNull);
     },
   );

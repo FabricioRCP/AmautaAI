@@ -7,6 +7,7 @@ import '../data/grados.dart';
 import '../models/borrador_perfil.dart';
 import '../models/ugel.dart';
 import '../services/almacenamiento.dart';
+import '../services/ia.dart';
 import '../widgets/accion_principal.dart';
 import '../widgets/refuerzos_perfil.dart';
 import '../widgets/resumen_perfil.dart';
@@ -132,12 +133,41 @@ class _EspacioUgelState extends State<EspacioUgel> with WidgetsBindingObserver {
     Navigator.pop(context);
   }
 
-  Future<void> borrador() async {
+  bool consultando = false;
+  Future<void> borrador({bool conIA = false}) async {
     FocusScope.of(context).unfocus();
-    final propuesta = BorradorPerfil.preparar(widget.ugel, p);
+    if (consultando) return;
+    var propuesta = BorradorPerfil.preparar(widget.ugel, p);
+    if (conIA) {
+      final actual = revision;
+      setState(() => consultando = true);
+      try {
+        propuesta = await ia.borrador(
+          '${widget.ugel.nombre} · ${widget.ugel.region}',
+          p,
+        );
+        if (!mounted) return;
+        if (revision != actual) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('El perfil cambió. Vuelve a pedir el borrador.'),
+            ),
+          );
+          return;
+        }
+      } on ErrorGemini catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(e.mensaje)));
+        }
+        return;
+      } finally {
+        if (mounted) setState(() => consultando = false);
+      }
+    }
     final resultado = await Navigator.push<BorradorPerfil>(
       context,
-      MaterialPageRoute(builder: (_) => BorradorLocal(propuesta)),
+      MaterialPageRoute(builder: (_) => BorradorLocal(propuesta, conIA: conIA)),
     );
     if (!mounted || resultado == null) return;
     cambiar(() {
@@ -408,6 +438,20 @@ class _EspacioUgelState extends State<EspacioUgel> with WidgetsBindingObserver {
                     children: [
                       CabeceraPerfil(widget.ugel, p),
                       const SizedBox(height: 12),
+                      if (ia.disponible) ...[
+                        const Text(avisoIA),
+                        FilledButton.icon(
+                          onPressed: error == null && !consultando
+                              ? () => borrador(conIA: true)
+                              : null,
+                          icon: const Icon(Icons.auto_awesome),
+                          label: Text(
+                            consultando
+                                ? 'Preparando borrador…'
+                                : 'Generar sugerencia con IA',
+                          ),
+                        ),
+                      ],
                       OutlinedButton.icon(
                         icon: const Icon(Icons.edit_note_rounded),
                         label: const Text('Preparar borrador local'),

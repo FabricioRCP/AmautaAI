@@ -85,7 +85,7 @@ class TarjetaGrado extends StatelessWidget {
             const Divider(height: 24),
             Text(
               manual
-                  ? 'Recomendación local · ${plan.sugerencia.dificultad} · ${plan.sugerencia.preguntas} preg. · ${plan.sugerencia.minutos} min'
+                  ? 'Recomendación · ${plan.sugerencia.dificultad} · ${plan.sugerencia.preguntas} preg. · ${plan.sugerencia.minutos} min'
                   : plan.motivo,
               style: t.textTheme.bodySmall!.copyWith(
                 color: c.onSurfaceVariant,

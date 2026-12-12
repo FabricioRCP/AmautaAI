@@ -115,9 +115,7 @@ class AvisoGeneracion extends StatelessWidget {
             'Para generar contenido, inicia Amauta con este comando en la terminal del proyecto.',
           ),
           SizedBox(height: 8),
-          SelectableText(
-            'flutter run -d chrome --dart-define=GEMINI_API_KEY=TU_CLAVE',
-          ),
+          SelectableText('./Amauta.command'),
         ],
       ),
     );
